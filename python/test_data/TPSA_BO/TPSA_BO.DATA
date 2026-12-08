@@ -1,0 +1,152 @@
+-- Two cells in x with TPSA geomechanics (MECH, MECHSOLV TPSA), black-oil (oil, water, gas)
+-- and fully water-filled: the water-only example tests/tpsa_ex.data of opm-simulators with
+-- OIL and GAS added (dead oil, dry gas) and both contacts above the top of the grid, so the
+-- three-phase black-oil type tag runs it. Used by test_tpsa_live_api.py.
+----------------
+RUNSPEC
+----------------
+
+TITLE
+    TWO CELLS X-DIR TPSA BLACK-OIL /
+
+DIMENS
+    2 1 1 /
+
+EQLDIMS
+/
+
+TABDIMS
+/
+
+WELLDIMS
+1 1 1 1 /
+
+OIL
+WATER
+GAS
+
+MECH
+
+MECHSOLV
+TPSA /
+
+METRIC
+
+START
+    1 JAN 2025 /
+
+UNIFIN
+UNIFOUT
+
+----------------
+GRID
+----------------
+
+DX
+    100 200 /
+DY
+    2*100 /
+DZ
+    2*100 /
+
+TOPS
+    50  50 /
+
+PORO
+    2*0.25 /
+PERMX
+    2*1000 /
+COPY
+    PERMX PERMY /
+    PERMX PERMZ /
+/
+
+BIOTCOEF
+    2*1.0 /
+
+LAME
+    2*2.0 /
+
+SMODULUS
+    2*3.0 /
+
+INIT
+
+----------------
+PROPS
+----------------
+
+ROCKOPTS
+    1* STORE /
+
+ROCK
+    1.0 1E-05 /
+
+DENSITY
+    860.04 1033.0 0.853 /
+
+PVTW
+    10 1.0 4E-5 0.5 /
+
+-- Dead oil and dry gas; neither phase is present (the cells hold water only).
+PVDO
+    1.0    1.10  2.0
+    1000.0 1.00  2.0 /
+
+PVDG
+    1.0    0.9   0.01
+    1000.0 0.001 0.03 /
+
+SWOF
+-- Sw   krw  krow  Pcow
+    0.0  0.0  1.0   0.0
+    1.0  1.0  0.0   0.0 /
+
+SGOF
+-- Sg   krg  krog  Pcog
+    0.0  0.0  1.0   0.0
+    1.0  1.0  0.0   0.0 /
+
+----------------
+SOLUTION
+----------------
+
+-- Datum 100 m at 10 bar; water-oil and gas-oil contacts at 0 m, above the top (50 m).
+EQUIL
+    100.0 10.0 0.0 0.0 0.0 0.0 /
+
+RTEMPVD
+        100.0 25.0
+        200.0 25.0 /
+
+RPTRST
+    BASIC=2 /
+
+----------------
+SUMMARY
+----------------
+FPR
+
+----------------
+SCHEDULE
+----------------
+
+RPTRST
+    BASIC=2 /
+
+WELSPECS
+    W1 INJ 1 1 1* WAT/
+/
+
+COMPDAT
+    W1 1 1 1 1 OPEN 2* 0.2 /
+/
+
+WCONINJE
+    W1 WAT OPEN RATE 100.0 1* 900 /
+/
+
+TSTEP
+    2 /
+
+END

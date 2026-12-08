@@ -25,8 +25,10 @@
 #include <opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquifers.hpp>
 #include <opm/input/eclipse/EclipseState/Grid/NNC.hpp>
 #include <opm/input/eclipse/Schedule/Well/Well.hpp>
+#include <opm/common/utility/VoigtArray.hpp>
 #include <opm/input/eclipse/Units/UnitSystem.hpp>
 #include <opm/material/common/MathToolbox.hpp>
+#include <opm/models/blackoil/blackoilproperties.hh>
 #include <opm/models/common/multiphasebaseproperties.hh>
 #include <opm/models/discretization/common/fvbaseproperties.hh>
 #include <opm/models/utils/basicproperties.hh>
@@ -212,6 +214,43 @@ inline bool directVerticalNeighbors(const std::size_t nx,
         }
     }
     return true;
+}
+
+// TPSA geomechanics arrays, under OPM's restart names (MechContainer.cpp and TpsaContainer.cpp
+// in opm/simulators/flow register the same names, STRESS* and DISP* with the "XX", "YY", "ZZ",
+// "YZ", "XZ", "XY" and "X", "Y", "Z" suffixes). Offered only by a simulator class built with
+// EnableMech (BlackOilTpsaSimulator).
+enum class TpsaArrayKind { Stress, Displacement, SolidPressure };
+
+struct TpsaArray
+{
+    const char* name;
+    TpsaArrayKind kind;
+    VoigtIndex voigt;       // tensor component, for Stress
+    std::size_t component;  // vector component 0, 1, 2 = x, y, z, for Displacement
+};
+
+inline constexpr std::array<TpsaArray, 10> tpsaArrays{{
+    {"STRESSXX", TpsaArrayKind::Stress, VoigtIndex::XX, 0},
+    {"STRESSYY", TpsaArrayKind::Stress, VoigtIndex::YY, 0},
+    {"STRESSZZ", TpsaArrayKind::Stress, VoigtIndex::ZZ, 0},
+    {"STRESSYZ", TpsaArrayKind::Stress, VoigtIndex::YZ, 0},
+    {"STRESSXZ", TpsaArrayKind::Stress, VoigtIndex::XZ, 0},
+    {"STRESSXY", TpsaArrayKind::Stress, VoigtIndex::XY, 0},
+    {"DISPX", TpsaArrayKind::Displacement, VoigtIndex::XX, 0},
+    {"DISPY", TpsaArrayKind::Displacement, VoigtIndex::XX, 1},
+    {"DISPZ", TpsaArrayKind::Displacement, VoigtIndex::XX, 2},
+    {"SPRES", TpsaArrayKind::SolidPressure, VoigtIndex::XX, 0},
+}};
+
+inline const TpsaArray* findTpsaArray(const std::string& name)
+{
+    for (const auto& array : tpsaArrays) {
+        if (name == array.name) {
+            return &array;
+        }
+    }
+    return nullptr;
 }
 
 } // namespace LiveReservoirDataDetail
@@ -654,6 +693,78 @@ struct PyLiveReservoirData
         return LiveReservoirDataDetail::copyToArray(tranz);
     }
 
+    static constexpr bool enableMech = getPropValue<TypeTag, Properties::EnableMech>();
+
+    // TPSA geomechanics arrays of the current state, one per requested name, in one pass over
+    // the cells. Instantiated only for a class built with EnableMech: every call sits inside
+    // `if constexpr (enableMech)`, the guard OutputBlackoilModule uses for the same model.
+    //
+    // The values are the ones OPM writes to the restart file under the same names
+    // (OutputBlackoilModule::setupExtractors_, MechContainer and TpsaContainer::outputRestart):
+    //   - STRESS*: TpsaModel::stress(cell), the stress tensor of the cell as a least-squares
+    //     fit to the traction of its faces (opm/models/tpsa/tpsamodel.hpp). The face tractions
+    //     are refreshed in FlowProblemTPSA::endTimeStep(), so the tensor is that of the last
+    //     converged timestep and zero before the first. Faces with a non-neighbour connection
+    //     are left out of the fit (TPSA does not handle NNCs), so the tensor of a cell next to
+    //     a fault or another NNC is not reliable. The tensor is fitted once per cell for all
+    //     requested components. Sign as OPM writes it; TPSA has no initial stress, so the
+    //     values are changes since the start of the run.
+    //   - DISPX/Y/Z: TpsaModel::disp(cell), the displacement of the cell centre since the
+    //     start of the run.
+    //   - SPRES: TpsaModel::solidPressure(cell), TPSA's solid pressure.
+    // Stress and solid pressure use UnitSystem::measure::pressure, displacement
+    // UnitSystem::measure::length, as in the restart output, and are converted from SI to the
+    // deck unit system (bar and m for METRIC), as TRANZ above, so a name means the same live
+    // and in a restart file. Cell order: the dof index, as every other live cell array (TPSA
+    // uses the flow model's cell index, as the output module does).
+    static py::dict getTpsaArrays(Base& self, const std::vector<std::string>& names)
+    {
+        using LiveReservoirDataDetail::TpsaArray;
+        using LiveReservoirDataDetail::TpsaArrayKind;
+
+        const auto& simulator = *self.simulator_;
+        const auto& model = simulator.problem().geoMechModel();
+        const auto& units = simulator.vanguard().eclState().getUnits();
+        const auto num_dof = static_cast<unsigned>(simulator.model().numGridDof());
+
+        std::vector<const TpsaArray*> arrays;
+        arrays.reserve(names.size());
+        bool need_stress = false;
+        for (const auto& name : names) {
+            arrays.push_back(LiveReservoirDataDetail::findTpsaArray(name));
+            need_stress = need_stress || arrays.back()->kind == TpsaArrayKind::Stress;
+        }
+
+        std::vector<std::vector<double>> values(arrays.size(), std::vector<double>(num_dof, 0.0));
+        using StressTensor = decltype(model.stress(0u, true));
+        for (unsigned cell = 0; cell < num_dof; ++cell) {
+            const auto stress = need_stress ? model.stress(cell, /*with_fracture*/true) : StressTensor{};
+            for (std::size_t index = 0; index < arrays.size(); ++index) {
+                const auto& array = *arrays[index];
+                switch (array.kind) {
+                case TpsaArrayKind::Stress:
+                    values[index][cell] = units.from_si(UnitSystem::measure::pressure,
+                                                        stress[array.voigt]);
+                    break;
+                case TpsaArrayKind::Displacement:
+                    values[index][cell] = units.from_si(UnitSystem::measure::length,
+                                                        model.disp(cell, true)[array.component]);
+                    break;
+                case TpsaArrayKind::SolidPressure:
+                    values[index][cell] = units.from_si(UnitSystem::measure::pressure,
+                                                        model.solidPressure(cell));
+                    break;
+                }
+            }
+        }
+
+        py::dict result;
+        for (std::size_t index = 0; index < arrays.size(); ++index) {
+            result[py::str(arrays[index]->name)] = LiveReservoirDataDetail::copyToArray(values[index]);
+        }
+        return result;
+    }
+
     static py::array_t<long long> getActiveToGlobalCells(Base& self)
     {
         requireInitialized(self, "get_active_to_global_cells");
@@ -693,6 +804,12 @@ struct PyLiveReservoirData
         names.push_back("TEMP");
         // Static: readable from step_init() on, before any converged timestep.
         names.push_back("TRANZ");
+        if constexpr (enableMech) {
+            // Readable from step_init() on; zero before the first converged timestep.
+            for (const auto& array : LiveReservoirDataDetail::tpsaArrays) {
+                names.push_back(array.name);
+            }
+        }
         return LiveReservoirDataDetail::tupleFromStrings(names);
     }
 
@@ -763,6 +880,12 @@ struct PyLiveReservoirData
                 name == "WATER_SURFACE_FACE_RATE_K+");
             return arrays[py::str(name)].template cast<py::array_t<double>>();
         }
+        if constexpr (enableMech) {
+            if (LiveReservoirDataDetail::findTpsaArray(name) != nullptr) {
+                const auto arrays = getTpsaArrays(self, {name});
+                return arrays[py::str(name)].template cast<py::array_t<double>>();
+            }
+        }
         LiveReservoirDataDetail::raisePythonError(
             PyExc_KeyError,
             "Unknown live cell array: " + name);
@@ -778,7 +901,17 @@ struct PyLiveReservoirData
         bool want_surf_i = false;
         bool want_surf_j = false;
         bool want_surf_k = false;
+        // TPSA arrays are collected and read in one pass, so the stress tensor of each cell is
+        // fitted once for all requested components. Stays empty without EnableMech, where a
+        // TPSA name falls through to getLiveCellArray and its unknown-array KeyError.
+        std::vector<std::string> tpsa_names;
         for (const auto& name : names) {
+            if constexpr (enableMech) {
+                if (LiveReservoirDataDetail::findTpsaArray(name) != nullptr) {
+                    tpsa_names.push_back(name);
+                    continue;
+                }
+            }
             if (name == "WATER_RESERVOIR_FACE_RATE_I+") {
                 want_res_i = true;
             }
@@ -823,6 +956,14 @@ struct PyLiveReservoirData
             }
             if (want_surf_k) {
                 result["WATER_SURFACE_FACE_RATE_K+"] = arrays["WATER_SURFACE_FACE_RATE_K+"];
+            }
+        }
+        if constexpr (enableMech) {
+            if (!tpsa_names.empty()) {
+                requireInitialized(self, "get_live_cell_arrays");
+                for (const auto item : getTpsaArrays(self, tpsa_names)) {
+                    result[item.first] = item.second;
+                }
             }
         }
         return result;
@@ -1045,7 +1186,10 @@ void bindLiveReservoirData(PyClass& cls)
         .def("get_live_cell_array", &Data::getLiveCellArray, py::arg("name"),
              "Return one live cell array by name; RPORV uses dynamic porosity. TRANZ is the "
              "static Z transmissibility of each active cell to the cell below (INIT TRANZ rule, "
-             "deck units, serial runs only), readable right after step_init().")
+             "deck units, serial runs only), readable right after step_init(). A class built "
+             "with geomechanics (BlackOilTpsaSimulator) also offers the TPSA arrays STRESSXX, "
+             "STRESSYY, STRESSZZ, STRESSYZ, STRESSXZ, STRESSXY, DISPX, DISPY, DISPZ and SPRES "
+             "(restart names and deck units; changes since the start of the run).")
         .def("get_live_cell_arrays", &Data::getLiveCellArrays, py::arg("names"),
              "Return several live cell arrays by name.")
         .def("get_live_well_topology", &Data::getLiveWellTopology,
