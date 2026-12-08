@@ -213,6 +213,16 @@ namespace Opm {
             return simulator_->runStep(*simtimer_);
         }
 
+        bool executeReportTimestep()
+        {
+            return simulator_->runStep(*simtimer_);
+        }
+
+        bool executeConvergedTimestep()
+        {
+            return simulator_->runConvergedTimestep(*simtimer_);
+        }
+
         // Called from Python to cleanup after having executed the last
         // executeStep()
         int executeStepsCleanup()
@@ -245,6 +255,21 @@ namespace Opm {
         double getPreviousReportStepSize()
         {
             return simtimer_->stepLengthTaken();
+        }
+
+        double getLastReportTimestepSize() const
+        {
+            return simtimer_->stepLengthTaken();
+        }
+
+        double getLastConvergedTimestepSize() const
+        {
+            return simulator_->lastConvergedTimestepSize();
+        }
+
+        std::size_t getConvergedTimestepCount() const
+        {
+            return simulator_->convergedTimestepCount();
         }
 
     private:
@@ -437,7 +462,10 @@ namespace Opm {
         // Output summary after simulation has completed
         void runSimulatorAfterSim_(SimulatorReport &report)
         {
-            if (simulator_->model().hasNlddSolver()) {
+            // Without a report step there is no nonlinear solver and no model to ask (the
+            // Python step_cleanup() right after step_init(), as after a failed set-up of
+            // the caller), and no NLDD statistics either.
+            if (simulator_->hasSolver() && simulator_->model().hasNlddSolver()) {
                 const auto& odir = eclState().getIOConfig().getOutputDir();
                 // Write the number of nonlinear iterations per cell to a file in ResInsight compatible format
                 simulator_->model().writeNonlinearIterationsPerCell(odir);

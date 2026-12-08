@@ -54,6 +54,7 @@
 #endif
 
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -273,6 +274,31 @@ public:
      */
     bool runStep(SimulatorTimer& timer);
 
+    /** \brief Advance the simulation by one converged internal timestep.
+     *
+     * Used by the Python live API. The first call within a report step
+     * enters the report step exactly as \ref runStep does (EXIT check,
+     * OPMRST load, initial output, solver construction, episode set-up,
+     * beginReportStep). Each call then runs the adaptive substep loop
+     * until one substep has converged and returns. The call that reaches
+     * the end of the report step finishes it as \ref runStep does
+     * (report output, endReportStep, convergence output, OPMRST save) and
+     * advances \p timer. Without adaptive time stepping one call runs one
+     * whole report step through \ref runStep.
+     *
+     * \param timer Report-step timer; advanced when a report step ends.
+     * \return false to stop (timer done or EXIT keyword); true otherwise.
+     */
+    bool runConvergedTimestep(SimulatorTimer& timer);
+
+    /// Length in seconds of the last converged internal timestep.
+    double lastConvergedTimestepSize() const
+    { return lastConvergedTimestepSize_; }
+
+    /// Number of converged internal timesteps taken so far.
+    std::size_t convergedTimestepCount() const
+    { return convergedTimestepCount_; }
+
     /** \brief Install a callback that restores simulation state at the start of
      *         each report step, from a store the caller owns.
      *
@@ -308,6 +334,10 @@ public:
     void serializeOp(Serializer& serializer);
 
     const Model& model() const { return solver_->model(); }
+
+    /// Whether the nonlinear solver exists. The first report step creates it, so model()
+    /// must not be called on a simulator that was initialised and never stepped.
+    bool hasSolver() const { return static_cast<bool>(solver_); }
 
 protected:
     /// Load this simulator's data block from an OPMRST file via HDF5.
@@ -389,6 +419,25 @@ protected:
 
     /// Background thread for INFOSTEP / INFOITER files.
     SimulatorConvergenceOutput convergence_output_{};
+
+    /// Progress through the report step that \ref runConvergedTimestep is
+    /// stepping; inactive between report steps.
+    struct ConvergedTimestepState {
+        bool active{false};
+        bool event{false};
+        double current_time{0.0};
+        double end_time{0.0};
+        int converged_step_index{0};
+    };
+
+    /// State of the report step in progress under \ref runConvergedTimestep.
+    ConvergedTimestepState convergedTimestepState_{};
+
+    /// Length in seconds of the last converged internal timestep.
+    double lastConvergedTimestepSize_{0.0};
+
+    /// Number of converged internal timesteps taken so far.
+    std::size_t convergedTimestepCount_{0};
 
 #ifdef RESERVOIR_COUPLING_ENABLED
     /// True iff this process runs as a reservoir-coupling slave.
