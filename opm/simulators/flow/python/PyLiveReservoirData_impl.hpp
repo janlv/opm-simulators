@@ -222,6 +222,7 @@ struct PyLiveReservoirData
 {
     using Base = PyBaseSimulator<TypeTag>;
     using FluidSystem = GetPropType<TypeTag, Properties::FluidSystem>;
+    using Simulator = GetPropType<TypeTag, Properties::Simulator>;
 
     static bool hasCompletedConvergedTimestep(const Base& self)
     {
@@ -264,6 +265,55 @@ struct PyLiveReservoirData
             LiveReservoirDataDetail::raisePythonError(
                 PyExc_KeyError,
                 name + " is only available after a completed converged timestep.");
+        }
+    }
+
+    // One value per cell read from the fluid state of the cell's intensive quantities. The loop
+    // is the one of PyFluidState::getFluidStateVariable(), which these arrays were read through
+    // before, so the black-oil values are unchanged; unlike PyFluidState it compiles for the
+    // compositional fluid state as well.
+    template<class Reader>
+    static std::vector<double> cellFluidStateArray(const Base& self, const Reader& read)
+    {
+        using ElementContext = GetPropType<TypeTag, Properties::ElementContext>;
+        const auto& simulator = *self.simulator_;
+        std::vector<double> values(simulator.model().numGridDof(), 0.0);
+        ElementContext elem_ctx(simulator);
+        constexpr auto time_idx = 0u;
+        for (const auto& elem : elements(simulator.vanguard().gridView(), Dune::Partitions::interior)) {
+            elem_ctx.updatePrimaryStencil(elem);
+            elem_ctx.updatePrimaryIntensiveQuantities(time_idx);
+            for (unsigned dof_idx = 0; dof_idx < elem_ctx.numPrimaryDof(time_idx); ++dof_idx) {
+                const auto global_dof_idx = elem_ctx.globalSpaceIndex(dof_idx, time_idx);
+                values[global_dof_idx] = read(elem_ctx.intensiveQuantities(dof_idx, time_idx).fluidState());
+            }
+        }
+        return values;
+    }
+
+    // Factor from a water volume at reservoir conditions to the basis of the "SURFACE" names
+    // (pyFlow's `mass` water balance), for the fluid state `fs` of the active cell `global_dof`.
+    // - Black-oil: 1/Bw, surface-equivalent (standard) water volume per reservoir volume, the
+    //   basis of OPM's water equation and of its native water tracers.
+    // - Compositional: water density over the water entry of DENSITY for the cell's PVT region.
+    //   The compositional water equation conserves mass (FlashLocalResidual: storage
+    //   rho_w * S_w * porosity, face flux rho_w of the upstream cell times the volume flux), and
+    //   GenericOilGasWaterFluidSystem::density() gives rho_w as that same reference density times
+    //   b_w, so the factor is b_w and a rate in this basis is a mass rate over the reference
+    //   density. CompWell reports the connection surface water rates over the same DENSITY entry.
+    template<class FluidState>
+    static double waterMassBasisFactor([[maybe_unused]] const Simulator& simulator,
+                                       const FluidState& fs,
+                                       [[maybe_unused]] const unsigned global_dof)
+    {
+        if constexpr (PyLiveCompositional<TypeTag>::value) {
+            const auto& density_table =
+                simulator.vanguard().eclState().getTableManager().getDensityTable();
+            return getValue(fs.density(FluidSystem::waterPhaseIdx)) /
+                   density_table[simulator.problem().pvtRegionIndex(global_dof)].water;
+        }
+        else {
+            return getValue(fs.invB(FluidSystem::waterPhaseIdx));
         }
     }
 
@@ -415,11 +465,14 @@ struct PyLiveReservoirData
                 const auto face_rate = alpha * getValue(ext_quants.volumeFlux(FluidSystem::waterPhaseIdx));
                 const auto upstream_dof = ext_quants.upstreamIndex(FluidSystem::waterPhaseIdx);
                 const auto& upstream_quants = elem_ctx.intensiveQuantities(upstream_dof, time_idx);
-                const auto inv_b = getValue(upstream_quants.fluidState().invB(FluidSystem::waterPhaseIdx));
-                // Surface-equivalent rates are black-oil standard-volume water rates, not
-                // physical surface-condition flow. OPM's native water tracers transport this
-                // conserved water component as reservoir flux multiplied by upstream 1/Bw.
-                const auto surface_face_rate = face_rate * inv_b;
+                // Surface-equivalent rates are standard-volume water rates, not physical
+                // surface-condition flow: the reservoir flux times the factor of the upstream
+                // cell (waterMassBasisFactor), which is how the simulator's own water equation
+                // takes the face (black-oil: upstream 1/Bw, as OPM's native water tracers do;
+                // compositional: upstream water density, over the DENSITY reference).
+                const auto surface_face_rate = face_rate * waterMassBasisFactor(
+                    simulator, upstream_quants.fluidState(),
+                    elem_ctx.globalSpaceIndex(upstream_dof, time_idx));
 
                 const auto interior_global = static_cast<std::size_t>(active_to_global[interior_dof]);
                 const auto exterior_global = static_cast<std::size_t>(active_to_global[exterior_dof]);
@@ -561,7 +614,8 @@ struct PyLiveReservoirData
             for (unsigned dof_idx = 0; dof_idx < elem_ctx.numPrimaryDof(time_idx); ++dof_idx) {
                 const auto global_dof_idx = elem_ctx.globalSpaceIndex(dof_idx, time_idx);
                 const auto& fs = elem_ctx.intensiveQuantities(dof_idx, time_idx).fluidState();
-                inv_b[global_dof_idx] = getValue(fs.invB(FluidSystem::waterPhaseIdx));
+                // 1/Bw for black-oil, rho_w over its DENSITY reference for compositional.
+                inv_b[global_dof_idx] = waterMassBasisFactor(simulator, fs, global_dof_idx);
             }
         }
         return LiveReservoirDataDetail::copyToArray(inv_b);
@@ -716,8 +770,12 @@ struct PyLiveReservoirData
             if (!FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx)) {
                 LiveReservoirDataDetail::raisePythonError(PyExc_KeyError, "Water phase is inactive.");
             }
+            // The saturation the water equation's storage term uses. For a compositional cell
+            // without hydrocarbon it is the solver's regularised value, 1 less a floor of about
+            // 1e-8 (FlashIntensiveQuantities::saturationForOutput() writes 1 to the restart file).
             return LiveReservoirDataDetail::copyToArray(
-                self.getFluidState().getFluidStateVariable("Sw"));
+                cellFluidStateArray(
+                    self, [](const auto& fs) { return getValue(fs.saturation(FluidSystem::waterPhaseIdx)); }));
         }
         if (name == "1OVERBW") {
             return getWaterInverseFormationVolumeFactorArray(self);
@@ -730,31 +788,37 @@ struct PyLiveReservoirData
                 LiveReservoirDataDetail::raisePythonError(PyExc_KeyError, "Gas phase is inactive.");
             }
             return LiveReservoirDataDetail::copyToArray(
-                self.getFluidState().getFluidStateVariable("Sg"));
+                cellFluidStateArray(
+                    self, [](const auto& fs) { return getValue(fs.saturation(FluidSystem::gasPhaseIdx)); }));
         }
         if (name == "SOIL") {
             if (!FluidSystem::phaseIsActive(FluidSystem::oilPhaseIdx)) {
                 LiveReservoirDataDetail::raisePythonError(PyExc_KeyError, "Oil phase is inactive.");
             }
             return LiveReservoirDataDetail::copyToArray(
-                self.getFluidState().getFluidStateVariable("So"));
+                cellFluidStateArray(
+                    self, [](const auto& fs) { return getValue(fs.saturation(FluidSystem::oilPhaseIdx)); }));
         }
         if (name == "TEMP") {
             return LiveReservoirDataDetail::copyToArray(
-                self.getFluidState().getFluidStateVariable("T"));
+                cellFluidStateArray(
+                    self, [](const auto& fs) { return getValue(fs.temperature(FluidSystem::waterPhaseIdx)); }));
         }
         if (name == "PRESSURE") {
             if (FluidSystem::phaseIsActive(FluidSystem::oilPhaseIdx)) {
                 return LiveReservoirDataDetail::copyToArray(
-                    self.getFluidState().getFluidStateVariable("po"));
+                    cellFluidStateArray(
+                        self, [](const auto& fs) { return getValue(fs.pressure(FluidSystem::oilPhaseIdx)); }));
             }
             if (FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx)) {
                 return LiveReservoirDataDetail::copyToArray(
-                    self.getFluidState().getFluidStateVariable("pw"));
+                    cellFluidStateArray(
+                        self, [](const auto& fs) { return getValue(fs.pressure(FluidSystem::waterPhaseIdx)); }));
             }
             if (FluidSystem::phaseIsActive(FluidSystem::gasPhaseIdx)) {
                 return LiveReservoirDataDetail::copyToArray(
-                    self.getFluidState().getFluidStateVariable("pg"));
+                    cellFluidStateArray(
+                        self, [](const auto& fs) { return getValue(fs.pressure(FluidSystem::gasPhaseIdx)); }));
             }
         }
         if (isWaterReservoirFaceRateName(name)) {
@@ -840,6 +904,30 @@ struct PyLiveReservoirData
 
     static py::dict getLiveWellTopology(Base& self)
     {
+        if constexpr (PyLiveCompositional<TypeTag>::value) {
+            requireInitialized(self, "get_live_well_topology");
+            requireSerial(self, "get_live_well_topology");
+            return PyLiveCompositionalWells<TypeTag>::getLiveWellTopology(*self.simulator_);
+        }
+        else {
+            return getLiveBlackOilWellTopology(self);
+        }
+    }
+
+    static py::dict getLiveWellRates(Base& self)
+    {
+        if constexpr (PyLiveCompositional<TypeTag>::value) {
+            requireInitialized(self, "get_live_well_rates");
+            requireSerial(self, "get_live_well_rates");
+            return PyLiveCompositionalWells<TypeTag>::getLiveWellRates(*self.simulator_);
+        }
+        else {
+            return getLiveBlackOilWellRates(self);
+        }
+    }
+
+    static py::dict getLiveBlackOilWellTopology(Base& self)
+    {
         requireInitialized(self, "get_live_well_topology");
         requireSerial(self, "get_live_well_topology");
 
@@ -908,7 +996,7 @@ struct PyLiveReservoirData
         return result;
     }
 
-    static py::dict getLiveWellRates(Base& self)
+    static py::dict getLiveBlackOilWellRates(Base& self)
     {
         requireInitialized(self, "get_live_well_rates");
         requireSerial(self, "get_live_well_rates");

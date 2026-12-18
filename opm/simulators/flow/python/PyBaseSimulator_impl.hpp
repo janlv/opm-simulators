@@ -105,58 +105,11 @@ PyBaseSimulator<TypeTag>::getPorosity()
 }
 
 template<class TypeTag>
-py::array_t<double>
-PyBaseSimulator<TypeTag>::
-getFluidStateVariable(const std::string& name) const
-{
-    auto vector = getFluidState().getFluidStateVariable(name);
-    return py::array(vector.size(), vector.data());
-}
-
-template<class TypeTag>
-py::array_t<double>
-PyBaseSimulator<TypeTag>::
-getPrimaryVariable(const std::string& variable) const
-{
-    auto vector = getFluidState().getPrimaryVariable(variable);
-    return py::array(vector.size(), vector.data());
-}
-
-template<class TypeTag>
-py::array_t<int>
-PyBaseSimulator<TypeTag>::
-getPrimaryVarMeaning(const std::string& variable) const
-{
-    auto vector = getFluidState().getPrimaryVarMeaning(variable);
-    return py::array(vector.size(), vector.data());
-}
-
-template<class TypeTag>
-std::map<std::string, int>
-PyBaseSimulator<TypeTag>::
-getPrimaryVarMeaningMap(const std::string& variable) const
-{
-
-    return getFluidState().getPrimaryVarMeaningMap(variable);
-}
-
-template<class TypeTag>
 void PyBaseSimulator<TypeTag>::setPorosity(PyCArray array)
 {
     std::size_t size_ = array.size();
     const double *poro = array.data();
     getMaterialState().setPorosity(poro, size_);
-}
-
-template<class TypeTag>
-void
-PyBaseSimulator<TypeTag>::
-setPrimaryVariable(const std::string& variable,
-                   PyCArray array)
-{
-    std::size_t size_ = array.size();
-    const double *data = array.data();
-    getFluidState().setPrimaryVariable(variable, data, size_);
 }
 
 template<class TypeTag>
@@ -231,7 +184,6 @@ int PyBaseSimulator<TypeTag>::stepInit()
         const int result = this->flow_main_->executeInitStep();
         this->has_run_init_ = true;
         this->simulator_ = this->flow_main_->getSimulatorPtr();
-        this->fluid_state_ = std::make_unique<PyFluidState<TypeTag>>(this->simulator_);
         this->material_state_ = std::make_unique<PyMaterialState<TypeTag>>(this->simulator_);
         return result;
     }
@@ -258,23 +210,8 @@ PyBaseSimulator<TypeTag>::getFlowMain() const
     }
     else {
         throw std::runtime_error(
-           "BlackOilSimulator not initialized: "
+           "Simulator not initialized: "
            "Cannot get reference to FlowMain object"
-        );
-    }
-}
-
-template<class TypeTag>
-PyFluidState<TypeTag>&
-PyBaseSimulator<TypeTag>::getFluidState() const
-{
-    if (this->fluid_state_) {
-        return *this->fluid_state_;
-    }
-    else {
-        throw std::runtime_error(
-            "BlackOilSimulator not initialized: "
-            "Cannot get reference to fluid state object"
         );
     }
 }
@@ -288,7 +225,7 @@ PyBaseSimulator<TypeTag>::getMaterialState() const
     }
     else {
         throw std::runtime_error(
-            "BlackOilSimulator not initialized: "
+            "Simulator not initialized: "
             "Cannot get reference to material state object"
         );
     }

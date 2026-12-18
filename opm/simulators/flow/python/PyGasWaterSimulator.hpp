@@ -20,16 +20,16 @@
 #ifndef OPM_PY_GAS_WATER_SIMULATOR_HEADER_INCLUDED
 #define OPM_PY_GAS_WATER_SIMULATOR_HEADER_INCLUDED
 
-#include <opm/simulators/flow/python/PyBaseSimulator.hpp>
+#include <opm/simulators/flow/python/PyBlackOilBaseSimulator.hpp>
 #include <opm/simulators/flow/TTagFlowProblemGasWater.hpp>
 #include <memory>
 
 namespace Opm::Pybind {
 
-class PyGasWaterSimulator : public PyBaseSimulator<Properties::TTag::FlowGasWaterProblem>
+class PyGasWaterSimulator : public PyBlackOilBaseSimulator<Properties::TTag::FlowGasWaterProblem>
 {
 private:
-    using BaseType = PyBaseSimulator<Properties::TTag::FlowGasWaterProblem>;
+    using BaseType = PyBlackOilBaseSimulator<Properties::TTag::FlowGasWaterProblem>;
     using TypeTag = Properties::TTag::FlowGasWaterProblem;
 
 public:

@@ -459,6 +459,15 @@ namespace Opm {
 #else
             simulator_->init(*simtimer_);
 #endif
+            // What SimulatorFullyImplicit::run() does between init() and its first step, which
+            // a run stepped from Python (executeStep(), executeConvergedTimestep()) skips: the
+            // episode of the current report step, and the cached intensive quantities brought
+            // up to date. The black-oil quantities come out the same either way. The
+            // compositional flash starts from the cell's last flash result
+            // (FICompositionalModel), so without this update a stepped flow_comp run takes
+            // other flash paths than the flow_comp binary, within the flash tolerance.
+            modelSimulator_->setEpisodeIndex(simtimer_->currentStepNum());
+            modelSimulator_->model().invalidateAndUpdateIntensiveQuantities(/*timeIdx=*/0);
             return EXIT_SUCCESS;
         }
 

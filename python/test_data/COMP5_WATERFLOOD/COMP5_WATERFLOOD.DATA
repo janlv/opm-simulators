@@ -1,0 +1,273 @@
+-- This reservoir simulation deck is made available under the Open Database
+-- License: http://opendatacommons.org/licenses/odbl/1.0/. Any rights in
+-- individual contents of the database are licensed under the Database Contents
+-- License: http://opendatacommons.org/licenses/dbcl/1.0/
+
+-- Copyright (C) 2024, SINTEF Digital, TNO
+-- Copyright (C) 2026, SINTEF Digital
+
+-- SYNTHETIC five-component water flood, written for the tests of the Python
+-- class CompositionalSimulator5 of the live interface. It is not a field case
+-- and was not compared with any other simulator.
+--
+-- Built from compositional/single_connection_wells/SIMPLE_COMP_WATERFLOOD.DATA
+-- of opm-tests (grid, rock, saturation functions, water properties, wells and
+-- schedule unchanged): the three components of that deck (CO2, methane,
+-- decane) become five generic library components, with propane and n-hexane
+-- added between methane and decane. The critical properties and acentric
+-- factors are textbook values of the pure substances; all binary interaction
+-- coefficients are zero. The oil is undersaturated at the initial 150 bar and
+-- 150 C.
+--
+-- A water flood in a 30-cell row: injector in cell 1 on water rate, producer
+-- in cell 30 on bottom-hole pressure.
+------------------------------------------------------------------------
+RUNSPEC
+------------------------------------------------------------------------
+TITLE
+   SYNTHETIC FIVE-COMPONENT WATER FLOOD
+
+METRIC
+
+TABDIMS
+/
+OIL
+GAS
+WATER
+DIMENS
+30 1 1
+/
+
+COMPS
+5 /
+
+FULLIMP
+
+WELLDIMS
+2 2 1* 2/
+
+START
+  1 'JAN' 2016  /
+
+REGDIMS
+1 1 0 0 /
+
+UNIFIN
+UNIFOUT
+
+------------------------------------------------------------------------
+GRID
+------------------------------------------------------------------------
+INIT
+
+DX
+30*10
+/
+DY
+30*1
+/
+DZ
+30*1
+/
+
+TOPS
+30*0
+/
+
+PERMX
+30*100
+/
+
+PERMY
+30*100
+/
+
+PERMZ
+30*100
+/
+
+PORO
+30*0.1
+/
+
+------------------------------------------------------------------------
+PROPS
+------------------------------------------------------------------------
+CNAMES
+CO2
+METHANE
+PROPANE
+NHEXANE
+DECANE
+/
+
+ROCK
+68.9476
+0
+/
+
+EOS
+PR /
+
+BIC
+0
+0 0
+0 0 0
+0 0 0 0
+/
+
+ACF
+0.22394 0.01142 0.1523 0.3013 0.4884
+/
+PCRIT
+73.773
+45.992
+42.48
+30.25
+21.03
+/
+TCRIT
+304.128
+190.564
+369.83
+507.6
+617.7
+/
+MW
+44.00
+16.04
+44.10
+86.18
+142.28
+/
+
+VCRIT
+0.09412
+0.09863
+0.2000
+0.3700
+0.60980
+/
+
+SGFN
+--Sg Krg Pcg
+0.0 0.00 0.0
+0.1 0.00 0.0
+0.2 0.05 0.0
+0.4 0.10 0.0
+0.6 0.40 0.0
+0.8 0.60 0.0
+0.99 0.70 0.0
+/
+
+SWFN
+--Sw Krw Pcw
+0.01 0.0  0.0
+0.20 0.00 0.0
+0.40 0.01 0.0
+0.60 0.20 0.0
+0.80 0.80 0.0
+1.00 1.00 0.0
+/
+
+SOF3
+--So  Kro(o-w) Kro (o-g-wi)
+0.0 0.00 0.0
+0.1 0.00 0.0
+0.2 0.05 0.05
+0.4 0.10 0.10
+0.6 0.40 0.40
+0.8 0.60 0.60
+0.99 0.70 0.70
+/
+
+STCOND
+15.0 1.0 /
+
+PVTW
+--  Pref  Bw    Cw      muw  Cv
+    75.0  1.03  4.0E-5  0.3  0.0
+/
+
+DENSITY
+--  oil     water    gas    (only the water entry is used)
+    800.0   1000.0   1.0
+/
+
+------------------------------------------------------------------------
+SOLUTION
+------------------------------------------------------------------------
+
+PRESSURE
+30*150.
+/
+
+SGAS
+30*0.0
+/
+
+SWAT
+30*0.2
+/
+
+TEMPI
+30*150
+/
+
+-- CO2, methane, propane, n-hexane, decane
+ZMF
+30*0.05
+30*0.15
+30*0.10
+30*0.20
+30*0.50
+/
+
+------------------------------------------------------------------------
+SUMMARY
+------------------------------------------------------------------------
+ALL
+
+WWIR
+/
+WWPR
+/
+WOPR
+/
+
+------------------------------------------------------------------------
+SCHEDULE
+------------------------------------------------------------------------
+RPTRST
+BASIC=2
+PRESSURE
+SGAS
+SOIL
+SWAT
+XMF
+YMF
+ZMF
+/
+
+WELSPECS
+INJ  FIELD  1 1 1* WATER /
+PROD FIELD 30 1 1* OIL /
+/
+COMPDAT
+INJ   1 1 1 1 OPEN 2* 0.0151 /
+PROD 30 1 1 1 OPEN 2* 0.0151 /
+/
+
+WCONINJE
+INJ WATER OPEN RATE 0.4 1* 250 /
+/
+
+WCONPROD
+PROD OPEN BHP 5* 120 /
+/
+
+TSTEP
+0.1 0.4 0.5 1.0 3.0
+78*2.5
+/
+END

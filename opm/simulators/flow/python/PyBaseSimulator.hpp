@@ -24,7 +24,6 @@
 
 #include <opm/simulators/flow/FlowMain.hpp>
 #include <opm/simulators/flow/python/PyMain.hpp>
-#include <opm/simulators/flow/python/PyFluidState.hpp>
 #include <opm/simulators/flow/python/PyMaterialState.hpp>
 #include <opm/simulators/flow/python/Pybind11Exporter.hpp>
 #include <opm/simulators/flow/python/PyLiveReservoirDataCache.hpp>
@@ -47,6 +46,11 @@ struct PyLiveReservoirData;
 template<class TypeTag>
 struct PyTimeStepping;
 
+// Methods common to every Python simulator class: set-up, stepping, cell volumes and porosity,
+// and the live interface (PyTimeStepping, PyLiveReservoirData). Nothing here depends on the
+// primary variables of a model, so the class compiles for the black-oil and the compositional
+// type tags alike. The fluid-state and primary-variable methods of the black-oil family are in
+// PyBlackOilBaseSimulator.
 template<class TypeTag>
 class PyBaseSimulator
 {
@@ -76,29 +80,17 @@ public:
 
     int currentStep();
 
-    py::array_t<double>
-    getFluidStateVariable(const std::string& name) const;
-
     py::array_t<double> getCellVolumes();
 
     double getDT();
 
     py::array_t<double> getPorosity();
 
-    py::array_t<double> getPrimaryVariable(const std::string& variable) const;
-    py::array_t<int> getPrimaryVarMeaning(const std::string& variable) const;
-
-    std::map<std::string, int>
-    getPrimaryVarMeaningMap(const std::string& variable) const;
-
     int run();
 
     using PyCArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
 
     void setPorosity(PyCArray array);
-
-    void setPrimaryVariable(const std::string& idx_name,
-                            PyCArray array);
 
     void setupMpi(bool init_mpi, bool finalize_mpi);
     int step();
@@ -107,7 +99,6 @@ public:
 
 protected:
     FlowMain<TypeTag>& getFlowMain() const;
-    PyFluidState<TypeTag>& getFluidState() const;
     PyMaterialState<TypeTag>& getMaterialState() const;
 
     const std::string deck_filename_{};
@@ -123,7 +114,6 @@ protected:
     std::unique_ptr<PyMain<TypeTag>> main_{};
     std::unique_ptr<FlowMain<TypeTag>> flow_main_{};
     Simulator* simulator_{nullptr};
-    std::unique_ptr<PyFluidState<TypeTag>> fluid_state_{};
     std::unique_ptr<PyMaterialState<TypeTag>> material_state_{};
     std::shared_ptr<Deck> deck_{};
     std::shared_ptr<EclipseState> eclipse_state_{};

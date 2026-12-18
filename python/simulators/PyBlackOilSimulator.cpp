@@ -63,6 +63,7 @@ namespace py = pybind11;
 namespace Opm::Pybind {
 
 template class PyBaseSimulator<Opm::Properties::TTag::FlowProblemTPFA>;
+template class PyBlackOilBaseSimulator<Opm::Properties::TTag::FlowProblemTPFA>;
 
 } // namespace Opm::Pybind
 
@@ -109,18 +110,18 @@ void export_PyBlackOilSimulator(py::module& m)
         .def("current_step", &PyBaseSimulator<TypeTag>::currentStep, currentStep_docstring)
         .def("get_cell_volumes", &PyBaseSimulator<TypeTag>::getCellVolumes, getCellVolumes_docstring)
         .def("get_dt", &PyBaseSimulator<TypeTag>::getDT, getDT_docstring)
-        .def("get_fluidstate_variable", &PyBaseSimulator<TypeTag>::getFluidStateVariable,
+        .def("get_fluidstate_variable", &PyBlackOilBaseSimulator<TypeTag>::getFluidStateVariable,
             py::return_value_policy::copy, getFluidStateVariable_docstring, py::arg("name"))
         .def("get_porosity", &PyBaseSimulator<TypeTag>::getPorosity, getPorosity_docstring)
-        .def("get_primary_variable_meaning", &PyBaseSimulator<TypeTag>::getPrimaryVarMeaning,
+        .def("get_primary_variable_meaning", &PyBlackOilBaseSimulator<TypeTag>::getPrimaryVarMeaning,
             py::return_value_policy::copy, getPrimaryVarMeaning_docstring, py::arg("variable"))
-        .def("get_primary_variable_meaning_map", &PyBaseSimulator<TypeTag>::getPrimaryVarMeaningMap,
+        .def("get_primary_variable_meaning_map", &PyBlackOilBaseSimulator<TypeTag>::getPrimaryVarMeaningMap,
             py::return_value_policy::copy, getPrimaryVarMeaningMap_docstring, py::arg("variable"))
-        .def("get_primary_variable", &PyBaseSimulator<TypeTag>::getPrimaryVariable,
+        .def("get_primary_variable", &PyBlackOilBaseSimulator<TypeTag>::getPrimaryVariable,
             py::return_value_policy::copy, getPrimaryVariable_docstring, py::arg("variable"))
         .def("run", &PyBaseSimulator<TypeTag>::run, run_docstring)
         .def("set_porosity", &PyBaseSimulator<TypeTag>::setPorosity, setPorosity_docstring, py::arg("array"))
-        .def("set_primary_variable", &PyBaseSimulator<TypeTag>::setPrimaryVariable,
+        .def("set_primary_variable", &PyBlackOilBaseSimulator<TypeTag>::setPrimaryVariable,
             py::arg("variable"), setPrimaryVariable_docstring, py::arg("value"))
         .def("setup_mpi", &PyBaseSimulator<TypeTag>::setupMpi, setupMpi_docstring, py::arg("init"), py::arg("finalize"))
         .def("step", &PyBaseSimulator<TypeTag>::step, step_docstring)

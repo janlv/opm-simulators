@@ -173,6 +173,10 @@ public:
     auto end() const { return well_container_.end(); }
     bool empty() const { return well_container_.empty(); }
 
+    // Read-only access to the well states, for the live Python interface
+    // (opm/simulators/flow/python/PyLiveCompositionalWells.hpp).
+    const CompWellState<FluidSystem>& wellState() const { return comp_well_states_; }
+
     // For the linear solver's well operator. The wells add no equations to
     // the CPR pressure system, so cprw works as cpr.
     int numLocalWellsEnd() const { return 0; }

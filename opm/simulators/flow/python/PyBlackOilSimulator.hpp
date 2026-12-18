@@ -20,17 +20,17 @@
 #ifndef OPM_PY_BLACKOIL_SIMULATOR_HEADER_INCLUDED
 #define OPM_PY_BLACKOIL_SIMULATOR_HEADER_INCLUDED
 
-#include <opm/simulators/flow/python/PyBaseSimulator.hpp>
+#include <opm/simulators/flow/python/PyBlackOilBaseSimulator.hpp>
 #include <opm/simulators/flow/TTagFlowProblemTPFA.hpp>
 
 #include <memory>
 
 namespace Opm::Pybind {
 
-class PyBlackOilSimulator : public PyBaseSimulator<Opm::Properties::TTag::FlowProblemTPFA>
+class PyBlackOilSimulator : public PyBlackOilBaseSimulator<Opm::Properties::TTag::FlowProblemTPFA>
 {
 private:
-    using BaseType = PyBaseSimulator<Opm::Properties::TTag::FlowProblemTPFA>;
+    using BaseType = PyBlackOilBaseSimulator<Opm::Properties::TTag::FlowProblemTPFA>;
     using TypeTag = Opm::Properties::TTag::FlowProblemTPFA;
 
 public:

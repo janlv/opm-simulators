@@ -5,6 +5,13 @@ set(PYTHON_DOCSTRINGS_FILE "${PROJECT_SOURCE_DIR}/python/docstrings_simulators.j
 set(PYTHON_DOCSTRINGS_GENERATED_HPP "${PROJECT_BINARY_DIR}/python/PyBlackOilSimulatorDoc.hpp")
 set(PYTHON_GW_DOCSTRINGS_GENERATED_HPP "${PROJECT_BINARY_DIR}/python/PyGasWaterSimulatorDoc.hpp")
 set(PYTHON_OP_DOCSTRINGS_GENERATED_HPP "${PROJECT_BINARY_DIR}/python/PyOnePhaseSimulatorDoc.hpp")
+set(PYTHON_COMP_DOCSTRINGS_GENERATED_HPP "${PROJECT_BINARY_DIR}/python/PyCompositionalSimulatorDoc.hpp")
+
+# Component counts of the compositional classes (flow_comp with water): one module
+# Compositional<N> with the class CompositionalSimulator<N> per count, each a translation unit of
+# its own. The default covers the public three-component test decks and five components.
+set(OPM_PYTHON_COMPOSITIONAL_COMPONENTS "3;5" CACHE STRING
+    "Component counts of the Python compositional simulator classes (CompositionalSimulator<N>)")
 
 # Command to run the Python script
 
@@ -63,6 +70,26 @@ add_custom_command(
     COMMENT
       "Generating PyOnePhaseSimulatorDoc.hpp from JSON file"
 )
+add_custom_command(
+    OUTPUT
+      ${PYTHON_COMP_DOCSTRINGS_GENERATED_HPP}
+    COMMAND
+      ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_SOURCE_DIR}
+      $<TARGET_FILE:Python3::Interpreter>
+      ${PYTHON_GENERATE_DOCSTRINGS_PY}
+      ${PYTHON_DOCSTRINGS_FILE}
+      ${PYTHON_COMP_DOCSTRINGS_GENERATED_HPP}
+      PYCOMPOSITIONALSIMULATORDOC_HPP
+      "Opm::Pybind::DocStrings"
+      "Compositional"
+    DEPENDS
+      ${PYTHON_DOCSTRINGS_FILE}
+    COMMENT
+      "Generating PyCompositionalSimulatorDoc.hpp from JSON file"
+)
+# One target owns the header that every compositional module includes, so that parallel builds
+# of the modules do not each run the command above.
+add_custom_target(compositional_docstrings DEPENDS ${PYTHON_COMP_DOCSTRINGS_GENERATED_HPP})
 # NOTE: The variable ${PYBIND11_SYSTEM} is set in python/CMakeLists.txt
 #   to the value "SYSTEM" or unset, depending on the current version of Pybind11.
 #   The value is then forwarded to target_include_directories(), see
@@ -91,9 +118,26 @@ pybind11_add_module(OnePhase ${PYBIND11_SYSTEM}
 )
 opm_add_target_options(TARGET OnePhase)
 
+set(PYTHON_COMPOSITIONAL_MODULES)
+foreach(num_comp IN LISTS OPM_PYTHON_COMPOSITIONAL_COMPONENTS)
+  set(module_name Compositional${num_comp})
+  pybind11_add_module(${module_name} ${PYBIND11_SYSTEM}
+    $<TARGET_OBJECTS:moduleVersion>
+    PyCompositionalSimulator.cpp
+  )
+  target_compile_definitions(${module_name}
+    PRIVATE
+      OPM_PY_COMPOSITIONAL_NUM_COMP=${num_comp}
+      OPM_PY_COMPOSITIONAL_MODULE=${module_name}
+  )
+  add_dependencies(${module_name} compositional_docstrings)
+  opm_add_target_options(TARGET ${module_name})
+  list(APPEND PYTHON_COMPOSITIONAL_MODULES ${module_name})
+endforeach()
+
 # Create a convenience target to build all Python simulator modules
 add_custom_target(python_simulator_modules
-  DEPENDS BlackOil GasWater OnePhase
+  DEPENDS BlackOil GasWater OnePhase ${PYTHON_COMPOSITIONAL_MODULES}
   COMMENT "Building all Python simulator modules (BlackOil, GasWater, etc.)"
 )
 
@@ -132,7 +176,7 @@ add_custom_target(copy_python ALL
       0
 )
 
-foreach(target_name IN ITEMS BlackOil GasWater OnePhase)
+foreach(target_name IN ITEMS BlackOil GasWater OnePhase ${PYTHON_COMPOSITIONAL_MODULES})
   set_target_properties(
     ${target_name} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${PYTHON_OPM_SIMULATORS_PACKAGE_PATH}
   )

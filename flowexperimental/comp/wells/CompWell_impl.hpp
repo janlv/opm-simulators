@@ -922,6 +922,15 @@ updateConnectionQuantities(const Simulator& simulator,
             rates[FluidSystem::waterPhaseIdx]
                 = getValue(this->connectionRates_[con][water_comp_idx])
                 / tables.getDensityTable()[this->pvt_region_idx_].water;
+            // Water rate at reservoir conditions, read by the live Python interface only:
+            // the connection's water mass rate (kg/s, positive into the reservoir) over the
+            // water density of the connection cell's cached intensive quantities, the ones
+            // calculateSingleConnectionRate() took the rate from (m3/s).
+            const auto* cell_quants
+                = simulator.model().cachedIntensiveQuantities(this->well_cells_[con], /*timeIdx=*/0);
+            conn_data.reservoir_phase_rates[con * num_phases + FluidSystem::waterPhaseIdx]
+                = getValue(this->connectionRates_[con][water_comp_idx])
+                / getValue(cell_quants->fluidState().density(FluidSystem::waterPhaseIdx));
         }
         std::ranges::copy(rates, conn_data.surface_phase_rates.begin() + con * num_phases);
         // Report the connection pressure used in the flow calculation.

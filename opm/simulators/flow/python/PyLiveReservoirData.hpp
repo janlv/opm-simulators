@@ -21,10 +21,24 @@
 
 #include <opm/simulators/flow/python/PyBaseSimulator.hpp>
 
+#include <type_traits>
+
 namespace Opm::Pybind {
 
 template<class TypeTag>
 struct PyLiveReservoirData;
+
+// True for the compositional (PT-flash) models of flow_comp; specialised in
+// PyCompositionalSimulator.hpp. It selects what differs from the black-oil models: the water
+// basis of the "SURFACE" names (1/Bw there, water density over its DENSITY reference here) and
+// the well model the completion rates are read from (PyLiveCompositionalWells).
+template<class TypeTag>
+struct PyLiveCompositional : std::false_type {};
+
+// Live well topology and rates of the compositional well model, defined in
+// PyLiveCompositionalWells.hpp.
+template<class TypeTag>
+struct PyLiveCompositionalWells;
 
 template<class TypeTag, class PyClass>
 void bindLiveReservoirData(PyClass& cls);

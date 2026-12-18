@@ -64,6 +64,14 @@ public:
     bool has(const std::string& well_name) const
     { return wells_.has(well_name); }
 
+    // Read-only access by position, for the live Python interface
+    // (opm/simulators/flow/python/PyLiveCompositionalWells.hpp).
+    std::size_t size() const
+    { return wells_.size(); }
+
+    const SingleWellState& well(const std::size_t well_index) const
+    { return wells_[well_index]; }
+
     data::Wells report() const;
 
     // Copy dynamic well variables function for now copy all

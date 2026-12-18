@@ -20,17 +20,17 @@
 #ifndef OPM_PY_ONE_PHASE_SIMULATOR_HEADER_INCLUDED
 #define OPM_PY_ONE_PHASE_SIMULATOR_HEADER_INCLUDED
 
-#include <opm/simulators/flow/python/PyBaseSimulator.hpp>
+#include <opm/simulators/flow/python/PyBlackOilBaseSimulator.hpp>
 #include <opm/simulators/flow/TTagFlowProblemOnePhase.hpp>
 
 #include <memory>
 
 namespace Opm::Pybind {
 
-class PyOnePhaseSimulator : public PyBaseSimulator<Opm::Properties::TTag::FlowOnePhaseProblem>
+class PyOnePhaseSimulator : public PyBlackOilBaseSimulator<Opm::Properties::TTag::FlowOnePhaseProblem>
 {
 private:
-    using BaseType = PyBaseSimulator<Opm::Properties::TTag::FlowOnePhaseProblem>;
+    using BaseType = PyBlackOilBaseSimulator<Opm::Properties::TTag::FlowOnePhaseProblem>;
     using TypeTag = Opm::Properties::TTag::FlowOnePhaseProblem;
 
 public:

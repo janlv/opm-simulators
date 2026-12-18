@@ -15,6 +15,11 @@
             "class": "PyOnePhaseSimulator",
             "name": "OnePhaseSimulator",
             "doc": "The OnePhaseSimulator class to run simulations using a given Deck."
+        },
+        "Compositional": {
+            "class": "PyCompositionalSimulator",
+            "name": "CompositionalSimulator<N>",
+            "doc": "The CompositionalSimulator<N> class runs OPM's compositional simulator flow_comp on a Deck with N components (COMPS) and water. One class per component count of the build (CMake option OPM_PYTHON_COMPOSITIONAL_COMPONENTS)."
         }
     },
     "constructors": {
