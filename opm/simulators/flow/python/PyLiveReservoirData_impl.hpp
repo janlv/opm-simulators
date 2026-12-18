@@ -30,6 +30,7 @@
 #include <opm/models/common/multiphasebaseproperties.hh>
 #include <opm/models/discretization/common/fvbaseproperties.hh>
 #include <opm/models/utils/basicproperties.hh>
+#include <opm/simulators/flow/Transmissibility.hpp>
 #include <opm/simulators/flow/python/PyLiveReservoirDataCache.hpp>
 
 #include <algorithm>
@@ -573,6 +574,8 @@ struct PyLiveReservoirData
     // keep the two in step. The writer's rule, per connection between two grid cells:
     //   - only intersections with a neighbour on the same grid level, each pair once (c1 < c2);
     //   - connections touching a numerical aquifer cell are skipped (they are NNCs on output);
+    //   - in a dual-continuum run the matrix-fracture connection of a cell and its twin is
+    //     skipped (an NNC on output; the writer's isDualPorosityTwin_());
     //   - with Cartesian indices min < max: max - min == 1 (nx > 1) is TRANX and
     //     max - min == nx (ny > 1) is TRANY, both skipped here; max - min == nx*ny, or the same
     //     (i, j) with only inactive Cartesian cells between them (directVerticalNeighbors), is
@@ -613,6 +616,10 @@ struct PyLiveReservoirData
         const auto is_num_aqu_cell = [&num_aqu_cells](const std::size_t cart_idx) {
             return std::binary_search(num_aqu_cells.begin(), num_aqu_cells.end(), cart_idx);
         };
+        // Level-zero Cartesian dimensions, for the dual-continuum twin rule.
+        const bool dual_continuum = ecl_state.runspec().porosityModel().dualContinuum();
+        const std::array<int, 3> cart_dims{static_cast<int>(nx), static_cast<int>(ny),
+                                           static_cast<int>(input_grid.getNZ())};
 
         std::vector<double> tranz(simulator.model().numGridDof(), 0.0);
         for (const auto& elem : elements(grid_view)) {
@@ -632,6 +639,9 @@ struct PyLiveReservoirData
                 const auto cart2 = static_cast<std::size_t>(active_to_global[c2]);
                 if (is_num_aqu_cell(cart1) || is_num_aqu_cell(cart2)) {
                     continue; // numerical aquifer connections are NNCs on output
+                }
+                if (dual_continuum && Opm::details::isTwinPair(cart_dims, cart1, cart2)) {
+                    continue; // the matrix-fracture coupling is an NNC on output
                 }
                 const auto min_cart = std::min(cart1, cart2);
                 const auto max_cart = std::max(cart1, cart2);
